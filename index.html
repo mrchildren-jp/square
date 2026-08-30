@@ -1,0 +1,304 @@
+<!DOCTYPE html>
+<html lang="ja">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>円に内接する四角形 - 対角の和は180度</title>
+<style>
+  * { box-sizing: border-box; }
+  body {
+    margin: 0;
+    font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Yu Gothic", sans-serif;
+    background: linear-gradient(180deg, #f7f5f0 0%, #eef0f5 100%);
+    color: #2b2b2b;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    padding: 16px;
+    min-height: 100vh;
+  }
+  h1 {
+    font-size: 1.15rem;
+    margin: 4px 0 2px 0;
+    text-align: center;
+  }
+  p.sub {
+    font-size: 0.85rem;
+    color: #666;
+    margin: 0 0 12px 0;
+    text-align: center;
+  }
+  .stage {
+    position: relative;
+    width: 100%;
+    max-width: 420px;
+    touch-action: none;
+  }
+  svg {
+    width: 100%;
+    height: auto;
+    display: block;
+    background: #ffffff;
+    border-radius: 16px;
+    box-shadow: 0 4px 16px rgba(0,0,0,0.08);
+  }
+  .vertex-handle {
+    cursor: grab;
+  }
+  .vertex-handle:active {
+    cursor: grabbing;
+  }
+  .panel {
+    width: 100%;
+    max-width: 420px;
+    margin-top: 14px;
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .card {
+    background: #fff;
+    border-radius: 12px;
+    padding: 10px 12px;
+    box-shadow: 0 2px 8px rgba(0,0,0,0.06);
+    text-align: center;
+  }
+  .card .label {
+    font-size: 0.72rem;
+    color: #888;
+  }
+  .card .value {
+    font-size: 1.15rem;
+    font-weight: 700;
+    margin-top: 2px;
+  }
+  .sum-card {
+    grid-column: span 2;
+    display: flex;
+    justify-content: space-around;
+    align-items: center;
+    padding: 14px;
+  }
+  .sum-block {
+    text-align: center;
+  }
+  .sum-block .value {
+    font-size: 1.5rem;
+    font-weight: 800;
+  }
+  .ok {
+    color: #1f9d55;
+  }
+  .hint {
+    font-size: 0.78rem;
+    color: #999;
+    margin-top: 10px;
+    text-align: center;
+    max-width: 420px;
+  }
+  .reset-btn {
+    margin-top: 12px;
+    padding: 8px 18px;
+    border: none;
+    border-radius: 20px;
+    background: #3b5bdb;
+    color: white;
+    font-size: 0.85rem;
+    font-weight: 600;
+    cursor: pointer;
+  }
+  .reset-btn:active {
+    background: #2f4ec2;
+  }
+</style>
+</head>
+<body>
+
+<h1>円に内接する四角形</h1>
+<p class="sub">頂点をドラッグして自由に形を変えても、向かい合う角の和は常に180°になります</p>
+
+<div class="stage">
+  <svg id="svg" viewBox="0 0 400 400"></svg>
+</div>
+
+<div class="panel" id="panel"></div>
+
+<button class="reset-btn" id="resetBtn">形をリセット</button>
+
+<p class="hint">A・B・C・Dの点をドラッグしてみてください。円周上をスムーズに動かせます。対角(A-C, B-D)の角度の和が常に180°になることを確認できます。</p>
+
+<script>
+const svg = document.getElementById('svg');
+const panel = document.getElementById('panel');
+const NS = 'http://www.w3.org/2000/svg';
+
+const cx = 200, cy = 200, r = 150;
+
+// 初期角度（ラジアン）
+let angles = [
+  -Math.PI/2 + 0.3,   // A
+  0.5,                // B
+  Math.PI/2 + 0.6,    // C
+  Math.PI + 0.4        // D
+];
+const labels = ['A', 'B', 'C', 'D'];
+const colors = ['#e8590c', '#1971c2', '#2f9e44', '#9c36b5'];
+
+function pointFromAngle(a) {
+  return { x: cx + r * Math.cos(a), y: cy + r * Math.sin(a) };
+}
+
+function angleDeg(a) {
+  let d = a * 180 / Math.PI;
+  d = ((d % 360) + 360) % 360;
+  return d;
+}
+
+// 内角を計算：頂点Pにおける角度（PQ, PR方向のベクトルのなす角）
+function vertexAngleDeg(P, Q, R) {
+  const v1 = { x: Q.x - P.x, y: Q.y - P.y };
+  const v2 = { x: R.x - P.x, y: R.y - P.y };
+  const dot = v1.x * v2.x + v1.y * v2.y;
+  const cross = v1.x * v2.y - v1.y * v2.x;
+  let ang = Math.atan2(Math.abs(cross), dot) * 180 / Math.PI;
+  return ang;
+}
+
+let dragging = null;
+
+function render() {
+  // 頂点順序を円周角度でソート（四角形が交差しないように）
+  const order = [0,1,2,3].slice().sort((i,j) => angleDeg(angles[i]) - angleDeg(angles[j]));
+  const pts = angles.map(pointFromAngle);
+  const orderedPts = order.map(i => pts[i]);
+  const orderedLabels = order.map(i => labels[i]);
+  const orderedColors = order.map(i => colors[i]);
+
+  // 内角計算（四角形 P0-P1-P2-P3 の順）
+  const n = 4;
+  const innerAngles = [];
+  for (let k = 0; k < n; k++) {
+    const P = orderedPts[k];
+    const Prev = orderedPts[(k - 1 + n) % n];
+    const Next = orderedPts[(k + 1) % n];
+    innerAngles.push(vertexAngleDeg(P, Prev, Next));
+  }
+
+  const sum02 = innerAngles[0] + innerAngles[2];
+  const sum13 = innerAngles[1] + innerAngles[3];
+
+  let svgHtml = '';
+
+  // 円
+  svgHtml += `<circle cx="${cx}" cy="${cy}" r="${r}" fill="#f8f9fb" stroke="#d0d5dd" stroke-width="1.5"/>`;
+
+  // 四角形
+  const polyPoints = orderedPts.map(p => `${p.x.toFixed(1)},${p.y.toFixed(1)}`).join(' ');
+  svgHtml += `<polygon points="${polyPoints}" fill="rgba(59,91,219,0.08)" stroke="#3b5bdb" stroke-width="2.5"/>`;
+
+  // 対角線（対角ペアを薄く表示）
+  svgHtml += `<line x1="${orderedPts[0].x}" y1="${orderedPts[0].y}" x2="${orderedPts[2].x}" y2="${orderedPts[2].y}" stroke="#ccc" stroke-width="1" stroke-dasharray="4 4"/>`;
+  svgHtml += `<line x1="${orderedPts[1].x}" y1="${orderedPts[1].y}" x2="${orderedPts[3].x}" y2="${orderedPts[3].y}" stroke="#ccc" stroke-width="1" stroke-dasharray="4 4"/>`;
+
+  // 各頂点：ハンドル + ラベル + 角度表示
+  for (let k = 0; k < n; k++) {
+    const p = orderedPts[k];
+    const label = orderedLabels[k];
+    const color = orderedColors[k];
+    const origIndex = order[k];
+
+    // ラベル位置（円の外側方向にオフセット）
+    const dx = p.x - cx, dy = p.y - cy;
+    const dist = Math.sqrt(dx*dx + dy*dy) || 1;
+    const lx = p.x + (dx/dist) * 26;
+    const ly = p.y + (dy/dist) * 26;
+
+    svgHtml += `<circle class="vertex-handle" data-index="${origIndex}" cx="${p.x}" cy="${p.y}" r="14" fill="${color}" stroke="#fff" stroke-width="3"/>`;
+    svgHtml += `<text x="${lx}" y="${ly}" text-anchor="middle" dominant-baseline="middle" font-size="15" font-weight="700" fill="${color}">${label}</text>`;
+    svgHtml += `<text x="${lx}" y="${ly + 16}" text-anchor="middle" dominant-baseline="middle" font-size="11" fill="#666">${innerAngles[k].toFixed(1)}°</text>`;
+  }
+
+  svg.innerHTML = svgHtml;
+
+  // パネル更新
+  panel.innerHTML = `
+    <div class="card">
+      <div class="label" style="color:${orderedColors[0]}">${orderedLabels[0]}</div>
+      <div class="value">${innerAngles[0].toFixed(1)}°</div>
+    </div>
+    <div class="card">
+      <div class="label" style="color:${orderedColors[1]}">${orderedLabels[1]}</div>
+      <div class="value">${innerAngles[1].toFixed(1)}°</div>
+    </div>
+    <div class="card">
+      <div class="label" style="color:${orderedColors[2]}">${orderedLabels[2]}</div>
+      <div class="value">${innerAngles[2].toFixed(1)}°</div>
+    </div>
+    <div class="card">
+      <div class="label" style="color:${orderedColors[3]}">${orderedLabels[3]}</div>
+      <div class="value">${innerAngles[3].toFixed(1)}°</div>
+    </div>
+    <div class="card sum-card">
+      <div class="sum-block">
+        <div class="label">${orderedLabels[0]} + ${orderedLabels[2]}</div>
+        <div class="value ok">${sum02.toFixed(1)}°</div>
+      </div>
+      <div class="sum-block">
+        <div class="label">${orderedLabels[1]} + ${orderedLabels[3]}</div>
+        <div class="value ok">${sum13.toFixed(1)}°</div>
+      </div>
+    </div>
+  `;
+
+  // ドラッグイベント再アタッチ
+  svg.querySelectorAll('.vertex-handle').forEach(el => {
+    el.addEventListener('pointerdown', onPointerDown);
+  });
+}
+
+function svgCoordsFromEvent(evt) {
+  const rect = svg.getBoundingClientRect();
+  const scaleX = 400 / rect.width;
+  const scaleY = 400 / rect.height;
+  const x = (evt.clientX - rect.left) * scaleX;
+  const y = (evt.clientY - rect.top) * scaleY;
+  return { x, y };
+}
+
+function onPointerDown(evt) {
+  dragging = parseInt(evt.currentTarget.getAttribute('data-index'));
+  evt.currentTarget.setPointerCapture(evt.pointerId);
+  evt.preventDefault();
+}
+
+function onPointerMove(evt) {
+  if (dragging === null) return;
+  const { x, y } = svgCoordsFromEvent(evt);
+  const a = Math.atan2(y - cy, x - cx);
+  angles[dragging] = a;
+  render();
+}
+
+function onPointerUp(evt) {
+  dragging = null;
+}
+
+svg.addEventListener('pointermove', onPointerMove);
+svg.addEventListener('pointerup', onPointerUp);
+svg.addEventListener('pointerleave', onPointerUp);
+
+document.getElementById('resetBtn').addEventListener('click', () => {
+  angles = [
+    -Math.PI/2 + 0.3,
+    0.5,
+    Math.PI/2 + 0.6,
+    Math.PI + 0.4
+  ];
+  render();
+});
+
+render();
+</script>
+
+</body>
+</html>
